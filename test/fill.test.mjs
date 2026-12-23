@@ -227,3 +227,41 @@ test("dispatch: true fires input and change only on elements that changed", () =
   fill(root, { b: "newer" });
   assert.deepEqual(events, []);
 });
+
+test("dispatch: true fires nothing when the input rejects or clamps the written value", () => {
+  const { root } = dom(`<form data-obfo-container="{}"><input name="r" type="range" max="10" value="10"></form>`);
+  const input = root.querySelector("input");
+  // A browser clamps a range input's value; do the same whatever the DOM does.
+  let value = "10";
+  Object.defineProperty(input, "value", {
+    get: () => value,
+    set: (text) => {
+      value = String(Math.min(10, Number(text)));
+    },
+    configurable: true,
+  });
+  const events = [];
+  root.addEventListener("input", () => events.push("input"));
+  fill(root, { r: 500 }, { cast: "auto", dispatch: true });
+  assert.deepEqual(events, []);
+});
+
+test("a date cast round-trips time and week inputs", () => {
+  const { root } = dom(`<form data-obfo-container="{}">
+    <input name="t" type="time" data-obfo-cast="date">
+    <input name="w" type="week" data-obfo-cast="date">
+  </form>`);
+  const t = new Date(1970, 0, 1, 10, 30);
+  for (const [date, week] of [
+    ["2026-12-21", "2026-W52"],
+    ["2027-01-01", "2026-W53"],
+    ["2025-12-29", "2026-W01"],
+  ]) {
+    fill(root, { t, w: new Date(date) });
+    assert.equal(root.querySelector("[name=t]").value, "10:30");
+    assert.equal(root.querySelector("[name=w]").value, week);
+  }
+  const read = obfo(root);
+  assert.equal(read.t.getTime(), t.getTime());
+  assert.equal(read.w.toISOString(), "2025-12-29T00:00:00.000Z");
+});

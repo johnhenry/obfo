@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+
+- **A field named like a form member no longer breaks obfo.** A form's named controls override the form's own properties, so in a browser a field called `children`, `getAttribute`, `hasAttribute`, `append`, `localName`, `ownerDocument`, `addEventListener`, `removeEventListener` or `dispatchEvent` made `obfo`, `fill`, `observe` or `formFromObject` throw or misbehave. They are now read through the prototype.
+- **`observe(..., { immediate: true })` no longer leaks listeners** when the first read or the callback throws.
+- **A `date` cast reads `time` and `week` inputs** instead of giving `Invalid Date`, and `fill` writes a `Date` into a `week` input, so a round trip no longer clears the field. A time is that local time on 1970-01-01, a week its Monday at UTC midnight. This differs from 0.0.9, which read `Invalid Date`.
+- **`fill(..., { dispatch: true })` fires nothing for a write the input rejects or clamps** back to the value it already held.
+- Types and README: errors without `onError` are thrown from a later task, not the event handler; `debounce: 0` waits a task, not a microtask.
+
+### Added
+
+- **Form-associated custom elements are fields under `cast: "auto"`** (#3): named elements with `static formAssociated = true` are read through `value`/`checked` and written by `fill`. A multiple selection is read but not written. Reads without `auto` are unchanged.
+
+### Development
+
+- `happy-dom` 20.14.5 -> 21.0.4 (dev-only) (#5).
+
 ## 0.0.0 — npm scope migration (2026-10-10)
 
 **Provenance:** previously published as [`obfo`](https://www.npmjs.com/package/obfo), last unscoped version 0.0.9 (2024-07-27). `@johnhenry/obfo` restarts at `0.0.0` under the family's convention for adopted packages. npm's 0.0.9 was published from two commits that were never pushed (b126091, 42db921: the declaration widened from `HTMLFormElement` to `HTMLElement`); this release's history includes them. Under npm's caret rules `^0.0.0` matches only `0.0.0`, so pin exactly until a deliberate `0.1.0`.
