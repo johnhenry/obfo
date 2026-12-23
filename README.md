@@ -219,6 +219,8 @@ An element's own `data-obfo-cast` still wins over `cast: "auto"`.
 
 With `cast: "auto"` (the option, or `data-obfo-cast="auto"` on the element), a custom element with `static formAssociated = true` and a `name` or `data-obfo-name` is a field, so `obfo`, `fill` and `observe` reach it through its `value` and `checked` properties. It must already be defined (upgraded) when the form is read. Without `auto` it is looked through like any other element, as before. `fill` does not write a multiple selection (`type="select-multiple"`), since there is no common property to set it with. `observe` hears the element only if it dispatches bubbling `input` or `change` events.
 
+Looking through such an element finds whatever inputs it renders as its own children. [`@johnhenry/domkit`](https://github.com/johnhenry/domkit)'s `<code-editor>` and `<infinite-combo-box>` each render an unnamed `<textarea>` or `<input>` there, so without `auto` a `{}` container holding one throws (`data-obfo-name is required for nested objects`) and a `[]` container reads that inner control's text. Read forms that hold them with `cast: "auto"`, or put `data-obfo-cast="auto"` on each.
+
 ```html
 <form id="fo" data-obfo-container="{}">
   <input name="age" type="number" value="20" />
@@ -345,7 +347,7 @@ const settings = obfo<{ volume: number; muted: boolean }>(form, options);
 
 obfo turns a form into a value the rest of a reactive page can use. It has no dependencies, and none of these packages depend on it.
 
-- **[`@johnhenry/domkit`](https://github.com/johnhenry/domkit)** -- its `<code-editor>`, `<infinite-combo-box>` and `<stylable-select>` are form-associated, so `cast: "auto"` reads them by `name` (see [Form-associated custom elements](#form-associated-custom-elements)).
+- **[`@johnhenry/domkit`](https://github.com/johnhenry/domkit)** -- its `<code-editor>`, `<infinite-combo-box>` and `<stylable-select>` are form-associated, so `cast: "auto"` reads them by `name`, `fill` writes them (except a `multiple` `<stylable-select>`) and `observe` hears their `input` and `change` events; the browser suite runs this against domkit 0.1.1 (see [Form-associated custom elements](#form-associated-custom-elements)).
 
 - **[`@johnhenry/signalle`](https://github.com/johnhenry/signalle)** -- `observe(form, (value) => { formValue.value = value }, { immediate: true })` keeps a signalle `signal` equal to the form's object, so `computed`s and `effect`s downstream update as the user types.
 - **[`@johnhenry/dataflow`](https://github.com/johnhenry/dataflow)** -- for a form that feeds other computations: store the value `observe` reports and call `flow.invalidate(id)` in the same callback, and dataflow reruns the form's dependents in order, dropping stale runs. This is the shape of the form panes planned for the miso notebook: a pane renders a form, and its value is the form's object.
