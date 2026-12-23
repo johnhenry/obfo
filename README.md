@@ -64,7 +64,7 @@ Groups elements into an object (`{}`) or an array (`[]`).
 
 An element is a "direct child" of a container when:
 
-- it is an input (`input`, `textarea`, `select`), has `data-obfo-value`, or has its own `data-obfo-container`, and
+- it is an input (`input`, `textarea`, `select`), has `data-obfo-value`, has its own `data-obfo-container`, or is a [form-associated custom element](#form-associated-custom-elements) read with `auto`, and
 - no other container sits between it and the container. Elements without any of these (`label`, `div`, `fieldset`, `h2`) are transparent: obfo looks through them at their children.
 
 Buttons are ignored: `button` elements and `input` elements of type `submit`, `image`, `button` and `reset`. The one exception is the submitter you pass as `options.submit`, which is read like an input.
@@ -137,7 +137,7 @@ Casts an element's value. Without it, a value is the input's `value` string.
 | `checkbox` / `radio` | On a checkbox or radio, its `checked` state; on anything else, `Boolean(value)`. |
 | `number` | `Number(value)` (so an empty input reads as `0`). |
 | `bigint` | `BigInt(value)` (throws on text that isn't an integer). |
-| `date` | `new Date(value)`. |
+| `date` | `new Date(value)`. On `type="time"`, that local time on 1970-01-01; on `type="week"`, the week's Monday at UTC midnight. |
 | `file` | On `input[type=file]`, the first `File` or `null`; throws on other elements. |
 | `files` | On `input[type=file]`, its `FileList`; throws on other elements. |
 | `null` | `null`. |
@@ -210,9 +210,14 @@ console.log(obfo(fo));
 | `select multiple` | An array of the selected options' values. |
 | `type="date"`, `time`, `datetime-local`, `month`, `week` | The value string, as the input holds it (`"2000-01-01"`). Use `data-obfo-cast="date"` for a `Date`. |
 | `type="file"` | An array of `File`s (empty when nothing is chosen). `File`s are structured-cloneable, so the result can be posted to a Worker. |
+| [Form-associated custom elements](#form-associated-custom-elements) | `checked` when it is a boolean, the selected options' values when `type` is `"select-multiple"`, otherwise `value`. |
 | `data-obfo-value` elements, everything else | The text or value string. |
 
 An element's own `data-obfo-cast` still wins over `cast: "auto"`.
+
+### Form-associated custom elements
+
+With `cast: "auto"` (the option, or `data-obfo-cast="auto"` on the element), a custom element with `static formAssociated = true` and a `name` or `data-obfo-name` is a field, so `obfo`, `fill` and `observe` reach it through its `value` and `checked` properties. It must already be defined (upgraded) when the form is read. Without `auto` it is looked through like any other element, as before. `fill` does not write a multiple selection (`type="select-multiple"`), since there is no common property to set it with. `observe` hears the element only if it dispatches bubbling `input` or `change` events.
 
 ```html
 <form id="fo" data-obfo-container="{}">
@@ -266,9 +271,9 @@ console.log(obfo(fo, { cast: "auto" }));
 
 - **It writes what is present and leaves the rest.** Keys missing from `value` (and array indexes past its end) leave their inputs as they are, so `fill(form, { age: 37 })` changes one field. Only own properties count: a field named `constructor` is not filled from `Object.prototype`.
 - **It never adds or removes elements.** An array container holds as many values as it has inputs.
-- **Casts decide the inverse.** A boolean cast (`checkbox`, or `auto` on a checkbox) sets `checked`; `auto` on a radio checks the radio whose value matches; a multiple select selects every listed value; a `Date` is formatted for `date`, `month`, `time` and `datetime-local` inputs.
+- **Casts decide the inverse.** A boolean cast (`checkbox`, or `auto` on a checkbox) sets `checked`; `auto` on a radio checks the radio whose value matches; a multiple select selects every listed value; a `Date` is formatted for `date`, `month`, `week`, `time` and `datetime-local` inputs.
 - **Some things can't be written.** File inputs are skipped (browsers don't let script set them), and so are `null`/`undefined` casts. Without a boolean cast, a checkbox or radio reads its `value` whatever its state, so there is no state to restore: `fill` leaves it alone.
-- **`{ dispatch: true }`** fires `input` and `change` on every element whose value changed, for code (or an `observe`) that listens for edits. By default `fill` fires no events.
+- **`{ dispatch: true }`** fires `input` and `change` on every element whose value changed (not one that rejected or clamped the write back to what it held), for code (or an `observe`) that listens for edits. By default `fill` fires no events.
 
 `fill` takes the read options (`cast`, `container`, `submit`) so it walks the form exactly as `obfo` does.
 
@@ -296,9 +301,9 @@ fo.elements.age.dispatchEvent(new Event("input", { bubbles: true }));
 | Option | Default | Does |
 | --- | --- | --- |
 | `debounce` | `0` | Milliseconds to wait for a pause in events before calling back. With `0` the call is made a task later (`setTimeout(0)`), so the events of one edit make one call: a checkbox click fires `input` and then `change`, and a browser runs microtasks in between. |
-| `immediate` | `false` | Also call back once, synchronously, with the current value (`event` is `null`). |
+| `immediate` | `false` | Also call back once, synchronously, with the current value (`event` is `null`). If that read or callback throws, `observe` throws and leaves nothing subscribed. |
 | `signal` | none | An `AbortSignal` that unsubscribes. |
-| `onError` | none | Receives an error thrown while reading (a child with no name, a `bigint` cast on text). Without it the error is thrown from the event handler, where the browser reports it. |
+| `onError` | none | Receives an error thrown while reading (a child with no name, a `bigint` cast on text). Without it the error is thrown from the later task that reads the form, where the browser reports it (with `immediate`, `observe` itself throws it). |
 | `cast`, `container`, `submit`, `parse` | | Passed to `obfo`. |
 
 A `reset` event fires before the form's fields are reset; because the call is made a task later, it reports the values after the reset.
@@ -332,13 +337,15 @@ const settings = obfo<{ volume: number; muted: boolean }>(form, options);
 ## Honest limitations
 
 - **It reads what the DOM holds and validates nothing.** obfo never evaluates, renders or fetches anything; it reads `value`, `checked`, `files` and text. A form you didn't write can still put any key and any string in the result, including keys like `constructor` (a field named `__proto__` becomes an ordinary own property, not the object's prototype). Constraint attributes (`required`, `pattern`, `min`) are ignored: check the result, or call `form.reportValidity()` first. Nesting is read recursively, so thousands of nested containers throw a `RangeError`.
-- **Only real inputs are read.** `input`, `textarea`, `select` and `data-obfo-value` elements carry values; custom form-associated elements (`ElementInternals`) and `contenteditable` regions without `data-obfo-value` don't. Disabled inputs are read like any other (unlike `FormData`).
+- **Only real inputs are read.** `input`, `textarea`, `select` and `data-obfo-value` elements carry values; [form-associated custom elements](#form-associated-custom-elements) do only when read with `auto` and named; other custom elements and `contenteditable` regions without `data-obfo-value` don't. Disabled inputs are read like any other (unlike `FormData`).
 - **`observe` hears events, not property writes.** Setting `input.value` from script fires nothing, so `observe` misses it; use `fill(..., { dispatch: true })` or dispatch an `input` event yourself. Fields added or removed later are picked up on the next event, not when they change.
 - **`fill` can't write everything `obfo` reads.** File inputs and checkboxes without a boolean cast are skipped (see [`fill`](#writing-a-form-fill)), and radios read with `cast: "auto"` inside a `[]` container skip unchecked radios, so array indexes there don't line up with inputs.
 
 ## Family
 
 obfo turns a form into a value the rest of a reactive page can use. It has no dependencies, and none of these packages depend on it.
+
+- **[`@johnhenry/domkit`](https://github.com/johnhenry/domkit)** -- its `<code-editor>`, `<infinite-combo-box>` and `<stylable-select>` are form-associated, so `cast: "auto"` reads them by `name` (see [Form-associated custom elements](#form-associated-custom-elements)).
 
 - **[`@johnhenry/signalle`](https://github.com/johnhenry/signalle)** -- `observe(form, (value) => { formValue.value = value }, { immediate: true })` keeps a signalle `signal` equal to the form's object, so `computed`s and `effect`s downstream update as the user types.
 - **[`@johnhenry/dataflow`](https://github.com/johnhenry/dataflow)** -- for a form that feeds other computations: store the value `observe` reports and call `flow.invalidate(id)` in the same callback, and dataflow reruns the form's dependents in order, dropping stale runs. This is the shape of the form panes planned for the miso notebook: a pane renders a form, and its value is the form's object.

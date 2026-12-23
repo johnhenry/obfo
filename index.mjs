@@ -22,33 +22,68 @@ const SKIP = 4;
 const hasOwn = (object, key) =>
   Object.prototype.hasOwnProperty.call(object, key);
 
-const isValueElement = (element) => element.hasAttribute("data-obfo-value");
+/**
+ * Read a DOM member through the element's prototype. A form's named controls
+ * override the form's own members (`form.children` is the field called
+ * "children"), so those can't be read off a form directly.
+ */
+const member = (element, name) =>
+  Reflect.get(Object.getPrototypeOf(element), name, element);
+
+const call = (element, method, ...args) =>
+  member(element, method).apply(element, args);
+
+const attributeOf = (element, name) => call(element, "getAttribute", name);
+
+const isValueElement = (element) =>
+  call(element, "hasAttribute", "data-obfo-value");
 
 /** Buttons never carry data unless they are the submitter (`options.submit`). */
 const isButton = (element) =>
-  element.localName === "button" ||
-  (element.localName === "input" && BUTTON_TYPES.has(element.type));
+  member(element, "localName") === "button" ||
+  (member(element, "localName") === "input" && BUTTON_TYPES.has(element.type));
+
+/**
+ * A form-associated custom element (`static formAssociated = true`): only a
+ * custom element's name has a hyphen, so no form is ever asked here.
+ */
+const isFormAssociated = (element) =>
+  member(element, "localName").includes("-") &&
+  element.constructor?.formAssociated === true;
+
+/**
+ * Such an element is a field when it has a name and is read with "auto"
+ * (before, and without "auto", it is looked through like any other element).
+ */
+const isCustomField = (element, options) =>
+  isFormAssociated(element) &&
+  !attributeOf(element, "data-obfo-container") &&
+  Boolean(nameOf(element)) &&
+  (options.cast === "auto" ||
+    attributeOf(element, "data-obfo-cast") === "auto");
 
 const kindOf = (element, options) => {
-  if (INPUT_TAGS.has(element.localName) || isValueElement(element)) {
+  if (isCustomField(element, options)) return LEAF;
+  if (INPUT_TAGS.has(member(element, "localName")) || isValueElement(element)) {
     if (element !== options.submit && isButton(element)) return SKIP;
     return LEAF;
   }
-  return element.getAttribute("data-obfo-container") ? CONTAINER : TRANSPARENT;
+  return attributeOf(element, "data-obfo-container") ? CONTAINER : TRANSPARENT;
 };
 
 /** The key an element is stored under inside a `{}` container. */
 const nameOf = (element) =>
-  element.getAttribute("name") || element.getAttribute("data-obfo-name");
+  attributeOf(element, "name") || attributeOf(element, "data-obfo-name");
 
 /** The cast an element is read with: its own attribute, else `options.cast`. */
 const castOf = (element, options) => {
-  const attribute = element.getAttribute("data-obfo-cast");
+  const attribute = attributeOf(element, "data-obfo-cast");
   if (attribute !== null) return attribute;
   return options.cast ?? null;
 };
 
-const textOf = (element) => element.innerText ?? element.textContent;
+const textOf = (element) =>
+  member(element, "innerText") ?? member(element, "textContent");
 
 const newContainer = (type) => (type === "[]" ? [] : type === "{}" ? {} : null);
 
@@ -75,15 +110,29 @@ const attach = (parent, element, value) => {
   const name = nameOf(element);
   if (name === null) {
     throw new Error(
-      `data-obfo-name is required for nested objects (a <${element.localName}> has neither name nor data-obfo-name)`
+      `data-obfo-name is required for nested objects (a <${member(element, "localName")}> has neither name nor data-obfo-name)`
     );
   }
   define(parent, name, value);
 };
 
+/** The value of a selected option, a real `<option>` or a custom one. */
+const optionValue = (option) =>
+  option.value ??
+  option.getAttribute("value") ??
+  option.getAttribute("data-value") ??
+  option.textContent.trim();
+
 /** Values for `data-obfo-cast="auto"` (and `options.cast: "auto"`). */
 const autoValue = (element, value) => {
   if (isValueElement(element)) return value;
+  if (isFormAssociated(element)) {
+    if (typeof element.checked === "boolean") return element.checked;
+    if (element.type === "select-multiple") {
+      return Array.from(element.selectedOptions ?? [], optionValue);
+    }
+    return value;
+  }
   switch (element.type) {
     case "number":
     case "range":
@@ -101,6 +150,36 @@ const autoValue = (element, value) => {
     default:
       return value;
   }
+};
+
+const WEEK = /^(\d{4,})-W(\d{2})$/;
+const DAY = 86400000;
+
+/** Monday (0) to Sunday (6), in UTC. */
+const weekday = (date) => (date.getUTCDay() + 6) % 7;
+
+/** January `day` of a year at UTC midnight (years below 100 included). */
+const january = (year, day) => {
+  const date = new Date(0);
+  date.setUTCFullYear(year, 0, day);
+  return date;
+};
+
+/**
+ * `new Date(value)`, which can't read the values of `time` and `week` inputs:
+ * a time is that local time on 1970-01-01, a week is its Monday at UTC
+ * midnight.
+ */
+const parseDate = (element, value) => {
+  if (element.type === "time") return new Date(`1970-01-01T${value}`);
+  if (element.type === "week") {
+    const match = WEEK.exec(value);
+    if (!match) return new Date(NaN);
+    const jan4 = january(Number(match[1]), 4); // always in week 1
+    const days = (Number(match[2]) - 1) * 7 - weekday(jan4);
+    return new Date(jan4.getTime() + days * DAY);
+  }
+  return new Date(value);
 };
 
 /**
@@ -135,7 +214,7 @@ export const defaultParse = (element, cast = "string") => {
     case "undefined":
       return undefined;
     case "date":
-      return new Date(value);
+      return parseDate(element, value);
     case "file":
       if (element.type !== "file") {
         throw new Error(
@@ -164,7 +243,9 @@ const collect = (element, options, parent) => {
   const kind = kindOf(element, options);
   if (kind === SKIP) return;
   if (kind === TRANSPARENT) {
-    for (const child of element.children) collect(child, options, parent);
+    for (const child of member(element, "children")) {
+      collect(child, options, parent);
+    }
     return;
   }
   if (kind === LEAF) {
@@ -181,15 +262,17 @@ const collect = (element, options, parent) => {
     attach(parent, element, (options.parse || defaultParse)(element, cast));
     return;
   }
-  const value = newContainer(element.getAttribute("data-obfo-container"));
+  const value = newContainer(attributeOf(element, "data-obfo-container"));
   if (value) {
-    for (const child of element.children) collect(child, options, value);
+    for (const child of member(element, "children")) {
+      collect(child, options, value);
+    }
   }
   attach(parent, element, value);
 };
 
 const rootContainerType = (element, options, kind) => {
-  if (kind === CONTAINER) return element.getAttribute("data-obfo-container");
+  if (kind === CONTAINER) return attributeOf(element, "data-obfo-container");
   if (kind === TRANSPARENT && CONTAINERS.has(options.container)) {
     return options.container;
   }
@@ -215,7 +298,9 @@ const obfo = (element, options = {}) => {
   if (type === null) return null;
   const value = newContainer(type);
   if (value) {
-    for (const child of element.children) collect(child, options, value);
+    for (const child of member(element, "children")) {
+      collect(child, options, value);
+    }
   }
   return value;
 };
@@ -249,6 +334,13 @@ const formatDate = (element, date) => {
       return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${localTime(date)}`;
     case "time":
       return localTime(date);
+    case "week": {
+      // ISO 8601: a week belongs to the year its Thursday is in.
+      const thursday = new Date(date.getTime() + (3 - weekday(date)) * DAY);
+      const year = thursday.getUTCFullYear();
+      const week = Math.floor((thursday - january(year, 1)) / (7 * DAY)) + 1;
+      return `${pad(year, 4)}-W${pad(week)}`;
+    }
     default:
       return date.toISOString();
   }
@@ -257,9 +349,11 @@ const formatDate = (element, date) => {
 const toText = (value) => (value == null ? "" : String(value));
 
 const setValue = (element, text) => {
-  if (element.value === text) return false;
+  const before = element.value;
+  if (before === text) return false;
   element.value = text;
-  return true;
+  // The input may reject or clamp what was written (a range past its max).
+  return element.value !== before;
 };
 
 const setChecked = (element, checked) => {
@@ -282,19 +376,39 @@ const setSelected = (element, value) => {
 };
 
 const isToggle = (element) =>
-  element.localName === "input" &&
+  member(element, "localName") === "input" &&
   (element.type === "checkbox" || element.type === "radio");
+
+/**
+ * Write into a form-associated custom element through `checked` or `value`.
+ * A multiple selection has no generic setter, so it is left alone.
+ */
+const writeCustom = (element, value) => {
+  if (typeof element.checked === "boolean") {
+    return setChecked(element, Boolean(value));
+  }
+  if (element.type === "select-multiple") return false;
+  const before = element.value;
+  const next = typeof before === "string" ? toText(value) : value;
+  if (before === next) return false;
+  element.value = next;
+  return element.value !== before;
+};
 
 /** Write one value into one element; returns whether anything changed. */
 const writeLeaf = (element, value, options) => {
   if (isValueElement(element)) {
     const text = toText(value);
-    if (element.textContent === text) return false;
+    if (member(element, "textContent") === text) return false;
     element.textContent = text;
     return true;
   }
   if (element.type === "file") return false; // browsers forbid setting files
   const cast = castOf(element, options);
+  if (isFormAssociated(element)) {
+    if (cast === "null" || cast === "undefined") return false;
+    return writeCustom(element, value);
+  }
   if (value instanceof Date && !isToggle(element) && cast !== "null" && cast !== "undefined") {
     return setValue(element, formatDate(element, value));
   }
@@ -335,7 +449,7 @@ const writeLeaf = (element, value, options) => {
 
 const dispatchChange = (element) => {
   const EventClass =
-    element.ownerDocument?.defaultView?.Event ?? globalThis.Event;
+    member(element, "ownerDocument")?.defaultView?.Event ?? globalThis.Event;
   element.dispatchEvent(new EventClass("input", { bubbles: true }));
   element.dispatchEvent(new EventClass("change", { bubbles: true }));
 };
@@ -349,7 +463,7 @@ const fillLeaf = (element, value, options) => {
 const isRecord = (value) => value !== null && typeof value === "object";
 
 const fillChildren = (element, slot, options) => {
-  for (const child of element.children) {
+  for (const child of member(element, "children")) {
     const kind = kindOf(child, options);
     if (kind === SKIP) continue;
     if (kind === TRANSPARENT) {
@@ -373,7 +487,7 @@ const fillChildren = (element, slot, options) => {
       fillLeaf(child, value, options);
       continue;
     }
-    const type = child.getAttribute("data-obfo-container");
+    const type = attributeOf(child, "data-obfo-container");
     if (CONTAINERS.has(type)) {
       fillChildren(child, { type, value, index: 0 }, options);
     }
@@ -433,7 +547,7 @@ export const observe = (element, callback, options = {}) => {
     onError,
     ...readOptions
   } = options || {};
-  const view = element.ownerDocument?.defaultView ?? globalThis;
+  const view = member(element, "ownerDocument")?.defaultView ?? globalThis;
   let timer = null;
   let lastEvent = null;
   let stopped = false;
@@ -476,15 +590,26 @@ export const observe = (element, callback, options = {}) => {
     if (stopped) return;
     stopped = true;
     cancel();
-    for (const type of EVENTS) element.removeEventListener(type, onEvent);
+    for (const type of EVENTS) {
+      call(element, "removeEventListener", type, onEvent);
+    }
     signal?.removeEventListener?.("abort", unsubscribe);
   };
 
   if (signal?.aborted) return () => {};
-  for (const type of EVENTS) element.addEventListener(type, onEvent);
+  for (const type of EVENTS) {
+    call(element, "addEventListener", type, onEvent);
+  }
   signal?.addEventListener?.("abort", unsubscribe, { once: true });
 
-  if (immediate) emit();
+  if (immediate) {
+    try {
+      emit();
+    } catch (error) {
+      unsubscribe(); // the caller gets no function to do it with
+      throw error;
+    }
+  }
   return unsubscribe;
 };
 
@@ -572,14 +697,15 @@ const appendFields = (doc, parent, value, path) => {
     value.forEach((item, index) => {
       // JSON.stringify turns undefined array items into null; so do we.
       const field = item === undefined ? null : item;
-      parent.append(buildField(doc, field, null, `${path}[${index}]`));
+      call(parent, "append", buildField(doc, field, null, `${path}[${index}]`));
     });
     return;
   }
   for (const key of Object.keys(value)) {
     const item = value[key];
     if (item === undefined) continue; // dropped, as JSON.stringify does
-    parent.append(buildField(doc, item, key, path ? `${path}.${key}` : key));
+    const field = buildField(doc, item, key, path ? `${path}.${key}` : key);
+    call(parent, "append", field);
   }
 };
 

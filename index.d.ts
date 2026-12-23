@@ -37,13 +37,13 @@ export interface FillOptions extends ObfoOptions {
 }
 
 export interface ObserveOptions extends ObfoOptions {
-  /** Milliseconds to wait for a pause in events. Default `0`: same-task events coalesce into one microtask call. */
+  /** Milliseconds to wait for a pause in events. Default `0`: the call is made a task later (`setTimeout`), so the events of one edit make one call. */
   debounce?: number;
   /** Also call back once, synchronously, with the current value. Default `false`. */
   immediate?: boolean;
   /** Unsubscribes when aborted. */
   signal?: AbortSignal;
-  /** Receives errors thrown while reading; without it they are thrown from the event handler. */
+  /** Receives errors thrown while reading; without it they are thrown from the later task that reads the form, or by `observe` itself for the `immediate` read. */
   onError?: (error: unknown) => void;
 }
 

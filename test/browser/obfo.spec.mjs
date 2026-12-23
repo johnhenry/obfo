@@ -127,3 +127,71 @@ test("a form in an iframe (another realm) reads, fills and observes from the par
   });
   expect(result).toEqual({ read: { a: "1", n: 2 }, seen: [[{ a: "x", n: 5 }, true]] });
 });
+
+test("fields named like form members do not break obfo, fill, observe or formFromObject", async ({ page }) => {
+  await mount(page, "");
+  const result = await page.evaluate(async () => {
+    const names = ["children", "getAttribute", "hasAttribute", "append", "localName", "ownerDocument",
+      "addEventListener", "removeEventListener", "dispatchEvent"];
+    const out = [];
+    for (const name of names) {
+      const form = lib.formFromObject({ [name]: "v", z: "2" });
+      document.getElementById("stage").replaceChildren(form);
+      const read = lib.obfo(form);
+      const seen = [];
+      const stop = lib.observe(form, (value) => seen.push(value[name]));
+      lib.fill(form, { [name]: "w" }, { dispatch: true });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      stop();
+      out.push([name, read[name], read.z, seen]);
+    }
+    return out;
+  });
+  for (const [name, read, z, seen] of result) {
+    expect([name, read, z, seen]).toEqual([name, "v", "2", ["w"]]);
+  }
+});
+
+test("a date cast round-trips time and week inputs; a clamped write fires no events", async ({ page }) => {
+  await mount(page, `<form id="fo" data-obfo-container="{}">
+    <input name="t" type="time" data-obfo-cast="date">
+    <input name="w" type="week" data-obfo-cast="date">
+    <input name="r" type="range" max="10" value="10">
+  </form>`);
+  const result = await page.evaluate(() => {
+    const form = document.getElementById("fo");
+    const events = [];
+    form.addEventListener("input", (event) => events.push(event.target.name));
+    lib.fill(form, { t: new Date(1970, 0, 1, 10, 30), w: new Date("2027-01-01") });
+    lib.fill(form, { r: 500 }, { dispatch: true });
+    const first = lib.obfo(form);
+    lib.fill(form, first);
+    const second = lib.obfo(form);
+    return { t: [second.t.getHours(), second.t.getMinutes()], w: second.w.toISOString().slice(0, 10), events };
+  });
+  // Where type="week" is unsupported it is a text field holding the ISO string.
+  const week = await page.evaluate(() => document.querySelector("[name=w]").type === "week");
+  expect(result).toEqual({ t: [10, 30], w: week ? "2026-12-28" : "2027-01-01", events: [] });
+});
+
+test('cast: "auto" reads, fills and observes a form-associated custom element', async ({ page }) => {
+  await mount(page, "");
+  const result = await page.evaluate(async () => {
+    customElements.define("x-field", class extends HTMLElement {
+      static formAssociated = true;
+      #internals = this.attachInternals();
+      #value = "a";
+      get value() { return this.#value; }
+      set value(value) { this.#value = String(value); this.#internals.setFormValue(this.#value); }
+    });
+    document.getElementById("stage").innerHTML = '<form data-obfo-container="{}"><x-field name="f"></x-field></form>';
+    const form = document.querySelector("#stage form");
+    const read = lib.obfo(form, { cast: "auto" });
+    const seen = [];
+    lib.observe(form, (value) => seen.push(value.f), { cast: "auto" });
+    lib.fill(form, { f: "b" }, { cast: "auto", dispatch: true });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    return { read, seen };
+  });
+  expect(result).toEqual({ read: { f: "a" }, seen: ["b"] });
+});

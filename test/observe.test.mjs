@@ -132,3 +132,34 @@ test("events from outside the element are not heard", async () => {
   await flush();
   assert.deepEqual(calls, []);
 });
+
+test("immediate: a throw from the first read leaves no listeners behind", async () => {
+  const { window, root } = dom(`<form data-obfo-container="{}"><input value="x"></form>`);
+  const calls = [];
+  assert.throws(() => observe(root, (value) => calls.push(value), { immediate: true }), /data-obfo-name/);
+  const input = root.querySelector("input");
+  input.setAttribute("name", "a");
+  input.dispatchEvent(new window.Event("input", { bubbles: true }));
+  await flush();
+  assert.deepEqual(calls, []);
+});
+
+test("immediate: a throw from the callback leaves no listeners behind", async () => {
+  const { window, root } = dom(markup);
+  let calls = 0;
+  assert.throws(
+    () =>
+      observe(
+        root,
+        () => {
+          calls++;
+          throw new Error("boom");
+        },
+        { immediate: true }
+      ),
+    /boom/
+  );
+  root.querySelector("input").dispatchEvent(new window.Event("input", { bubbles: true }));
+  await flush();
+  assert.equal(calls, 1);
+});
