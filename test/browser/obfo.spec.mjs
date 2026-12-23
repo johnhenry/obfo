@@ -195,3 +195,64 @@ test('cast: "auto" reads, fills and observes a form-associated custom element', 
   });
   expect(result).toEqual({ read: { f: "a" }, seen: ["b"] });
 });
+
+// The widgets issue #3 names, as published: @johnhenry/domkit is a dev
+// dependency for this test only, served from node_modules.
+test('cast: "auto" round-trips domkit\'s form-associated widgets', async ({ page }) => {
+  await mount(page, "");
+  const options = { cast: "auto" };
+  const first = await page.evaluate(async (options) => {
+    const domkit = "/node_modules/@johnhenry/domkit/src";
+    await import(`${domkit}/code-editor/global.mjs`);
+    await import(`${domkit}/infinite-combo-box/global.mjs`);
+    await import(`${domkit}/stylable-select/global.mjs`);
+    document.getElementById("stage").innerHTML = `<form data-obfo-container="{}">
+      <code-editor name="code">let a = 1;</code-editor>
+      <infinite-combo-box name="fruit" value="b">
+        <option value="a">Apple</option><option value="b">Banana</option><option value="c">Cherry</option>
+      </infinite-combo-box>
+      <stylable-select name="size">
+        <option value="s">S</option><option value="m" selected>M</option><option value="l">L</option>
+      </stylable-select>
+      <stylable-select name="tags" multiple>
+        <div role="option" data-value="js" aria-selected="true">JS</div>
+        <div role="option" data-value="css">CSS</div>
+        <div role="option" data-value="html" aria-selected="true">HTML</div>
+      </stylable-select>
+    </form>`;
+    const form = document.querySelector("#stage form");
+    const read = lib.obfo(form, options);
+    // Without "auto" the widgets are looked through, down to the unnamed
+    // textarea and input that code-editor and infinite-combo-box render.
+    let plain;
+    try {
+      plain = lib.obfo(form);
+    } catch (error) {
+      plain = error.message;
+    }
+    window.seen = [];
+    lib.observe(form, (value) => window.seen.push(value), options);
+    lib.fill(form, { code: "x = 2", fruit: "c", size: "l", tags: ["css"] }, { ...options, dispatch: true });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    return { read, plain, filled: lib.obfo(form, options), seen: window.seen.splice(0) };
+  }, options);
+  expect(first.read).toEqual({ code: "let a = 1;", fruit: "b", size: "m", tags: ["js", "html"] });
+  expect(first.plain).toMatch(/^data-obfo-name is required for nested objects \(a <textarea>/);
+  // A multiple selection is read but not written (README, Form-associated custom elements).
+  const filled = { code: "x = 2", fruit: "c", size: "l", tags: ["js", "html"] };
+  expect(first.filled).toEqual(filled);
+  expect(first.seen).toEqual([filled]);
+
+  // A real click and real typing reach observe through the widgets' own events.
+  await page.locator("stylable-select[name=size] option[value=s]").click();
+  await expect.poll(() => page.evaluate(() => window.seen.at(-1)?.size)).toBe("s");
+  await page.locator("code-editor[name=code] textarea").focus();
+  await page.keyboard.press("End");
+  await page.keyboard.type(";");
+  await expect.poll(() => page.evaluate(() => window.seen.at(-1)?.code)).toBe("x = 2;");
+  expect(await page.evaluate((options) => lib.obfo(document.querySelector("#stage form"), options), options)).toEqual({
+    ...filled,
+    size: "s",
+    code: "x = 2;",
+  });
+});

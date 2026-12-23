@@ -16,6 +16,8 @@
 
 ### Development
 
+- The browser suite reads, fills and observes domkit's `<code-editor>`, `<infinite-combo-box>` and `<stylable-select>` as published (`@johnhenry/domkit` 0.1.1, a dev dependency for that test only) (#3).
+- README: without `auto`, a `{}` container holding a `<code-editor>` or `<infinite-combo-box>` throws on the unnamed control the widget renders as its child (#3). Behavior is unchanged.
 - `happy-dom` 20.14.5 -> 21.0.4 (dev-only) (#5).
 
 ## 0.0.0 — npm scope migration (2026-10-10)
