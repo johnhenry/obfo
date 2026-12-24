@@ -85,3 +85,14 @@ test('data-obfo-cast="auto" opts one element in; without "auto" nothing changes'
   fill(form, { code: "c" });
   assert.equal(obfo(form).code, "c");
 });
+
+test('a disabled custom element is read and filled like a disabled input', () => {
+  const form = mount(`<form data-obfo-container="{}">
+    <input name="native" value="a" disabled>
+    <x-field name="custom" value="b" disabled></x-field>
+  </form>`);
+  const options = { cast: "auto" };
+  assert.deepEqual(obfo(form, options), { native: "a", custom: "b" });
+  fill(form, { native: "c", custom: "d" }, options);
+  assert.deepEqual(obfo(form, options), { native: "c", custom: "d" });
+});
