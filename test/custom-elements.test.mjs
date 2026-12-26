@@ -44,6 +44,21 @@ const mount = (markup) => {
       }
     }
   );
+  // Like domkit's <stylable-select multiple>: `values` sets the whole selection.
+  customElements.define(
+    "x-values",
+    class extends customElements.get("x-multi") {
+      get values() {
+        return this.selectedOptions.map((option) => option.getAttribute("value"));
+      }
+      set values(values) {
+        const wanted = new Set(Array.from(values, String));
+        for (const option of this.children) {
+          option.setAttribute("aria-selected", String(wanted.has(option.getAttribute("value"))));
+        }
+      }
+    }
+  );
   customElements.define("x-wrapper", class extends HTMLElement {});
   document.body.innerHTML = markup;
   return document.body.firstElementChild;
@@ -71,7 +86,7 @@ test('cast "auto" reads and fills form-associated custom elements', () => {
   assert.deepEqual(obfo(form, options), {
     code: "b",
     on: true,
-    tags: ["js", "html"], // a multiple selection is not written
+    tags: ["js", "html"], // a multiple selection without `values` is not written
     inner: "1",
     unnamed: "2",
   });
@@ -84,6 +99,25 @@ test('data-obfo-cast="auto" opts one element in; without "auto" nothing changes'
   assert.deepEqual(obfo(form), { code: "a", inner: "1", unnamed: "2" });
   fill(form, { code: "c" });
   assert.equal(obfo(form).code, "c");
+});
+
+test("a multiple selection is written through an array property named values", () => {
+  const form = mount(`<form data-obfo-container="{}">
+    <x-values name="tags"><div aria-selected="true" value="js"></div><div value="css"></div><div value="1"></div></x-values>
+  </form>`);
+  let changes = 0;
+  form.addEventListener("change", () => changes++);
+  const write = (tags) => {
+    fill(form, { tags }, { cast: "auto", dispatch: true });
+    return obfo(form, { cast: "auto" }).tags;
+  };
+  assert.deepEqual(write(["js"]), ["js"]);
+  assert.equal(changes, 0, "nothing changed, so nothing is dispatched");
+  assert.deepEqual(write([1, "css", "unknown"]), ["css", "1"]);
+  assert.equal(changes, 1);
+  assert.deepEqual(write("js"), ["js"]);
+  assert.deepEqual(write([]), []);
+  assert.equal(changes, 3);
 });
 
 test('a disabled custom element is read and filled like a disabled input', () => {

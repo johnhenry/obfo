@@ -238,8 +238,7 @@ test('cast: "auto" round-trips domkit\'s form-associated widgets', async ({ page
   }, options);
   expect(first.read).toEqual({ code: "let a = 1;", fruit: "b", size: "m", tags: ["js", "html"] });
   expect(first.plain).toMatch(/^data-obfo-name is required for nested objects \(a <textarea>/);
-  // A multiple selection is read but not written (README, Form-associated custom elements).
-  const filled = { code: "x = 2", fruit: "c", size: "l", tags: ["js", "html"] };
+  const filled = { code: "x = 2", fruit: "c", size: "l", tags: ["css"] };
   expect(first.filled).toEqual(filled);
   expect(first.seen).toEqual([filled]);
 
