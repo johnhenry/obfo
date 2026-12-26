@@ -12,13 +12,13 @@
 
 ### Added
 
-- **Form-associated custom elements are fields under `cast: "auto"`** (#3): named elements with `static formAssociated = true` are read through `value`/`checked` and written by `fill`. A multiple selection is read but not written. Reads without `auto` are unchanged.
+- **Form-associated custom elements are fields under `cast: "auto"`** (#3): named elements with `static formAssociated = true` are read through `value`/`checked` and written by `fill`. A multiple selection is written through the element's `values` if that is an array, as on domkit's `<stylable-select>` from 0.1.2 on (johnhenry/domkit#56); otherwise it is read but not written. Reads without `auto` are unchanged.
 
 ### Development
 
-- The browser suite reads, fills and observes domkit's `<code-editor>`, `<infinite-combo-box>` and `<stylable-select>` as published (`@johnhenry/domkit` 0.1.1, a dev dependency for that test only) (#3).
+- The browser suite reads, fills and observes domkit's `<code-editor>`, `<infinite-combo-box>` and `<stylable-select>` as published (`@johnhenry/domkit` 0.1.2, a dev dependency for that test only) (#3).
 - README: without `auto`, a `{}` container holding a `<code-editor>` or `<infinite-combo-box>` throws on the unnamed control the widget renders as its child (#3). Behavior is unchanged.
-- README: `fill` does not write a multiple `<stylable-select>`, disabled custom elements are read like disabled inputs, and `observe` reports no validity (#3). Behavior is unchanged; a test pins the disabled case.
+- README: disabled custom elements are read like disabled inputs, and `observe` reports no validity (#3). Behavior is unchanged; a test pins the disabled case.
 - `happy-dom` 20.14.5 -> 21.0.4 (dev-only) (#5).
 
 ### Upgrading
