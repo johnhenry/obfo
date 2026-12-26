@@ -381,13 +381,21 @@ const isToggle = (element) =>
 
 /**
  * Write into a form-associated custom element through `checked` or `value`.
- * A multiple selection has no generic setter, so it is left alone.
+ * A multiple selection is written through `values`, an array property such as
+ * domkit's `<stylable-select>` has; without one it is left alone.
  */
 const writeCustom = (element, value) => {
   if (typeof element.checked === "boolean") {
     return setChecked(element, Boolean(value));
   }
-  if (element.type === "select-multiple") return false;
+  if (element.type === "select-multiple") {
+    const selected = element.values;
+    if (!Array.isArray(selected)) return false;
+    const before = selected.map(String);
+    element.values = (Array.isArray(value) ? value : [value]).map(toText);
+    const after = Array.from(element.values, String);
+    return after.length !== before.length || after.some((v, i) => v !== before[i]);
+  }
   const before = element.value;
   const next = typeof before === "string" ? toText(value) : value;
   if (before === next) return false;
