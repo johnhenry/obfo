@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.0 (2026-12-26)
 
 ### Fixes
 
@@ -20,6 +20,15 @@
 - README: without `auto`, a `{}` container holding a `<code-editor>` or `<infinite-combo-box>` throws on the unnamed control the widget renders as its child (#3). Behavior is unchanged.
 - README: disabled custom elements are read like disabled inputs, and `observe` reports no validity (#3). Behavior is unchanged; a test pins the disabled case.
 - `happy-dom` 20.14.5 -> 21.0.4 (dev-only) (#5).
+
+### Upgrading
+
+- `^0.0.0` matches only `0.0.0`; change the range.
+- `data-obfo-cast="date"` on a `time` or `week` input now gives a date where
+  it gave `Invalid Date`. Remove a check that relied on that.
+- With `cast: "auto"`, named form-associated custom elements now appear in the
+  result. Take away their `name` to leave them out.
+- `fill(..., { dispatch: true })` fires no event if the input refuses the value.
 
 ## 0.0.0 — npm scope migration (2026-10-10)
 
