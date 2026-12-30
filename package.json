@@ -1,6 +1,6 @@
 {
   "name": "@johnhenry/obfo",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Convert HTML forms into nested JavaScript objects and back: read a form as an object, fill a form from one, observe a form's object as it is edited, and generate a form for a JSON value.",
   "type": "module",
   "main": "index.mjs",

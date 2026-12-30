@@ -32,7 +32,7 @@ Zero dependencies. ESM. Runs wherever there is a DOM: browsers, iframes (another
 npm install @johnhenry/obfo
 ```
 
-**Provenance:** previously published as [`obfo`](https://www.npmjs.com/package/obfo), last unscoped version 0.0.9 (2024-07-27). `@johnhenry/obfo` restarts at `0.0.0` under the family's convention for adopted packages, so the number means "new address", not "new code". Under npm's caret rules `^0.0.0` matches only `0.0.0`, so pin exactly until a deliberate `0.1.0`.
+**Provenance:** previously published as [`obfo`](https://www.npmjs.com/package/obfo), last unscoped version 0.0.9 (2024-07-27). `@johnhenry/obfo` restarts at `0.0.0` under the family's convention for adopted packages, so the number means "new address", not "new code". Under npm's caret rules `^0.0.0` matches only `0.0.0`; use `^0.1.0` to get fixes.
 
 ## Quick start
 
